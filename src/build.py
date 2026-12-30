@@ -42,7 +42,10 @@ def fetch_search(query):
             with urllib.request.urlopen(req, timeout=60) as res:
                 data = json.load(res)
         except urllib.error.HTTPError as e:
-            if e.code == 404:  # 該当なし（日本語印刷が無いセットなど）
+            if e.code == 404 and not out:
+                # 最初のリクエストの404だけ「該当なし」とする
+                # （日本語印刷が無いセットなど）。ページ途中の404は
+                # 不完全な取得になるため例外にする。
                 return out
             raise
         out.extend(data.get("data", []))

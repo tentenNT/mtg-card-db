@@ -1,4 +1,7 @@
 import gzip
+import io
+import urllib.error
+from unittest import mock
 import json
 import sys
 import tempfile
@@ -179,6 +182,36 @@ class SecondReviewTest(unittest.TestCase):
         self.assertEqual(con.execute(
             "SELECT COUNT(*) FROM tagger_tags").fetchone()[0], 0)
         con.close()
+
+
+class FetchSearchTest(unittest.TestCase):
+    def _http_error(self, code):
+        return urllib.error.HTTPError("url", code, "err", {}, None)
+
+    def test_first_page_404_is_empty(self):
+        with mock.patch("build.urllib.request.urlopen",
+                        side_effect=self._http_error(404)):
+            self.assertEqual(build_mod.fetch_search("set:om1 lang:ja"), [])
+
+    def test_other_http_error_raises(self):
+        with mock.patch("build.urllib.request.urlopen",
+                        side_effect=self._http_error(500)):
+            with self.assertRaises(urllib.error.HTTPError):
+                build_mod.fetch_search("set:woe lang:en")
+
+    def test_later_page_404_raises(self):
+        page1 = json.dumps({
+            "data": [{"id": "p1"}], "has_more": True,
+            "next_page": "https://api.scryfall.com/next"}).encode()
+        responses = [io.BytesIO(page1), self._http_error(404)]
+        def fake_open(req, timeout=None):
+            r = responses.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            return r
+        with mock.patch("build.urllib.request.urlopen", side_effect=fake_open):
+            with self.assertRaises(urllib.error.HTTPError):
+                build_mod.fetch_search("set:woe lang:en")
 
 
 if __name__ == "__main__":
