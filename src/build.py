@@ -161,63 +161,65 @@ def build(db_path, from_dir=None, tagger_path=None, sets=None):
 
 def _build_into(db_path, from_dir=None, tagger_path=None, sets=None):
     con = connect(db_path)
-    init_schema(con)
-    sets = sets if sets is not None else load_sets()
-    for s in sets:
-        con.execute(
-            """INSERT INTO sets (code, name, released_at, standard_until,
-                   standard_until_arena)
-               VALUES (?, ?, ?, ?, ?)
-               ON CONFLICT(code) DO UPDATE SET name=excluded.name,
-                 released_at=excluded.released_at,
-                 standard_until=excluded.standard_until,
-                 standard_until_arena=excluded.standard_until_arena""",
-            (s["code"], s["name"], s.get("released_at"),
-             s.get("standard_until"), s.get("standard_until_arena")))
-    total_prints = 0
-    ja_all = []
-    for s in sets:
-        code = s["code"]
-        if from_dir:
-            en = json.loads((Path(from_dir) / f"{code}.json").read_text(encoding="utf-8"))
-            ja_path = Path(from_dir) / f"{code}.ja.json"
-            ja = json.loads(ja_path.read_text(encoding="utf-8")) if ja_path.exists() else []
-        else:
-            en = fetch_search(f"set:{code} lang:en")
-            time.sleep(0.1)
-            ja = fetch_search(f"set:{code} lang:ja")
-            time.sleep(0.1)
-        for card in en:
-            if card.get("oracle_id"):
-                upsert_card(con, card)
-                total_prints += 1
-        ja_all.extend(ja)
+    try:
+        init_schema(con)
+        sets = sets if sets is not None else load_sets()
+        for s in sets:
+            con.execute(
+                """INSERT INTO sets (code, name, released_at, standard_until,
+                       standard_until_arena)
+                   VALUES (?, ?, ?, ?, ?)
+                   ON CONFLICT(code) DO UPDATE SET name=excluded.name,
+                     released_at=excluded.released_at,
+                     standard_until=excluded.standard_until,
+                     standard_until_arena=excluded.standard_until_arena""",
+                (s["code"], s["name"], s.get("released_at"),
+                 s.get("standard_until"), s.get("standard_until_arena")))
+        total_prints = 0
+        ja_all = []
+        for s in sets:
+            code = s["code"]
+            if from_dir:
+                en = json.loads((Path(from_dir) / f"{code}.json").read_text(encoding="utf-8"))
+                ja_path = Path(from_dir) / f"{code}.ja.json"
+                ja = json.loads(ja_path.read_text(encoding="utf-8")) if ja_path.exists() else []
+            else:
+                en = fetch_search(f"set:{code} lang:en")
+                time.sleep(0.1)
+                ja = fetch_search(f"set:{code} lang:ja")
+                time.sleep(0.1)
+            for card in en:
+                if card.get("oracle_id"):
+                    upsert_card(con, card)
+                    total_prints += 1
+            ja_all.extend(ja)
+            con.commit()
+            print(f"# {code}: prints={len(en)} ja_prints={len(ja)}",
+                  file=sys.stderr)
+        apply_ja_names(con, ja_all)
         con.commit()
-        print(f"# {code}: prints={len(en)} ja_prints={len(ja)}",
-              file=sys.stderr)
-    apply_ja_names(con, ja_all)
-    con.commit()
-    tagger_rows = load_tagger(con, tagger_path) if tagger_path else 0
-    cards = con.execute("SELECT COUNT(*) FROM cards").fetchone()[0]
-    ja_cards = con.execute(
-        "SELECT COUNT(*) FROM cards WHERE name_ja IS NOT NULL").fetchone()[0]
-    meta = {
-        "built_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        "source": "Scryfall / Scryfall Tagger",
-        "cards": str(cards),
-        "cards_with_ja": str(ja_cards),
-        "printings": str(total_prints),
-        "tagger_rows": str(tagger_rows),
-    }
-    con.executemany(
-        "INSERT INTO meta (key, value) VALUES (?, ?) "
-        "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        sorted(meta.items()))
-    con.commit()
-    con.close()
-    return meta
+        tagger_rows = load_tagger(con, tagger_path) if tagger_path else 0
+        cards = con.execute("SELECT COUNT(*) FROM cards").fetchone()[0]
+        ja_cards = con.execute(
+            "SELECT COUNT(*) FROM cards WHERE name_ja IS NOT NULL").fetchone()[0]
+        meta = {
+            "built_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "source": "Scryfall / Scryfall Tagger",
+            "cards": str(cards),
+            "cards_with_ja": str(ja_cards),
+            "printings": str(total_prints),
+            "tagger_rows": str(tagger_rows),
+        }
+        con.executemany(
+            "INSERT INTO meta (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            sorted(meta.items()))
+        con.commit()
+        return meta
 
 
+    finally:
+        con.close()
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", default="cards.sqlite3")

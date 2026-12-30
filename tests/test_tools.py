@@ -108,6 +108,20 @@ class ReviewFixesTest(unittest.TestCase):
         con.close()
         self.assertNotIn("Rotating Card", names)
 
+    def test_failed_build_removes_tmp_db(self):
+        # 構築途中で例外が起きても一時DBは削除され、既存DBは維持される
+        broken = Path(self.tmp.name) / "broken"
+        broken.mkdir()
+        (broken / "woe.json").write_text("{not json", encoding="utf-8")
+        (broken / "fdn.json").write_text("[]", encoding="utf-8")
+        with self.assertRaises(Exception):
+            build_mod.build(self.db, from_dir=str(broken), sets=SETS)
+        self.assertFalse(Path(self.db + ".tmp").exists())
+        con = connect(self.db)
+        self.assertGreater(
+            con.execute("SELECT COUNT(*) FROM cards").fetchone()[0], 0)
+        con.close()
+
     def test_failed_build_keeps_existing_db(self):
         with self.assertRaises(Exception):
             build_mod.build(self.db, from_dir=str(Path(self.tmp.name) / "nope"),
