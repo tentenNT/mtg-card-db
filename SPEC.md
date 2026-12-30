@@ -39,8 +39,10 @@
   オラクルテキストからの推定はしない。
 - `meta`: 生成日時、出典、取り込み件数。
 
-合法性とローテーションは `sets.standard_until` と印刷の有無から導出する。
-カードが日付 D に合法とは、発売日が D 以前で、standard_until が D 以降
+合法性とローテーションは、セットの終了日と印刷の有無から導出する。
+`--format paper` の場合は `sets.standard_until` を、
+`--format arena` の場合は `sets.standard_until_arena` を参照する。
+カードが日付 D に合法とは、発売日が D 以前で、参照する終了日が D 以降
 （または未定）のセットに印刷があること。
 
 ## 取り込み

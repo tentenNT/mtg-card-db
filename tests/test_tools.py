@@ -141,6 +141,12 @@ class SecondReviewTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             deck_mod.report(self.con, main, side, "2027-02-03")
 
+    def test_unknown_set_code_is_error(self):
+        main, side = deck_mod.parse_deck(
+            "Deck\n4 Llanowar Elves (XXX) 227\n")
+        with self.assertRaises(ValueError):
+            deck_mod.report(self.con, main, side, "2027-02-03")
+
     def test_stale_tagger_tags_removed_on_rebuild(self):
         tagger = Path(self.tmp.name) / "oracle-tags.jsonl.gz"
         with gzip.open(tagger, "wt", encoding="utf-8") as f:
