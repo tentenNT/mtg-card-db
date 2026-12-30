@@ -65,15 +65,25 @@ def lookup(con, name, set_code=None, collector_number=None):
                WHERE oracle_id = ? AND set_code = ?
                  AND collector_number = ?""",
             (row["oracle_id"], set_code, collector_number)).fetchone()
-        result["printing_rarity"] = printing[0] if printing else None
+        if printing is None:
+            result["printing_mismatch"] = f"{set_code} {collector_number}"
+        else:
+            result["printing_rarity"] = printing[0]
     return result
 
 
-def report(con, main_deck, side, rotate_on):
-    missing = [e[1] for e in main_deck + side
-               if lookup(con, e[1], e[2], e[3]) is None]
+def report(con, main_deck, side, rotate_on, fmt="arena"):
+    missing, mismatched = [], []
+    for e in main_deck + side:
+        row = lookup(con, e[1], e[2], e[3])
+        if row is None:
+            missing.append(e[1])
+        elif row.get("printing_mismatch"):
+            mismatched.append(f"{e[1]} ({row['printing_mismatch']})")
     if missing:
         raise ValueError(f"DBに無いカード: {missing}")
+    if mismatched:
+        raise ValueError(f"指定された印刷がDBに無い: {mismatched}")
 
     def roles(row):
         tags = {r[0] for r in con.execute(
@@ -91,7 +101,7 @@ def report(con, main_deck, side, rotate_on):
         for n, name, set_code, num in entries:
             r = lookup(con, name, set_code, num)
             ja = r["name_ja"] or f"{name}（日本語版なし）"
-            drops = not legal_on(con, r["oracle_id"], rotate_on)
+            drops = not legal_on(con, r["oracle_id"], rotate_on, fmt)
             out.append(
                 f"| {n} | {ja} | {r['mana_cost'] or '-'} "
                 f"| {r['type_line']} | {roles(r)} "
@@ -121,13 +131,13 @@ def report(con, main_deck, side, rotate_on):
                 if t in r["type_line"]:
                     types[label] += n
                     break
-        if not legal_on(con, r["oracle_id"], rotate_on):
+        if not legal_on(con, r["oracle_id"], rotate_on, fmt):
             rotating.append(f"{r['name_ja'] or name}×{n}")
     side_rarity, side_rotating = Counter(), []
     for n, name, set_code, num in side:
         r = lookup(con, name, set_code, num)
         side_rarity[r.get("printing_rarity") or latest_rarity(con, r["oracle_id"])] += n
-        if not legal_on(con, r["oracle_id"], rotate_on):
+        if not legal_on(con, r["oracle_id"], rotate_on, fmt):
             side_rotating.append(f"{r['name_ja'] or name}×{n}")
 
     out.append("\n## 集計\n")
@@ -152,12 +162,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", default="cards.sqlite3")
     ap.add_argument("--rotate-on", default="2027-02-03")
+    ap.add_argument("--format", choices=["paper", "arena"], default="arena")
     ap.add_argument("deck")
     args = ap.parse_args()
     main_deck, side = parse_deck(Path(args.deck).read_text(encoding="utf-8"))
     con = connect(args.db)
     try:
-        print(report(con, main_deck, side, args.rotate_on))
+        print(report(con, main_deck, side, args.rotate_on, args.format))
     except ValueError as e:
         print(f"# {e}", file=sys.stderr)
         return 1

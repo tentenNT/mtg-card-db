@@ -165,13 +165,15 @@ def _build_into(db_path, from_dir=None, tagger_path=None, sets=None):
     sets = sets if sets is not None else load_sets()
     for s in sets:
         con.execute(
-            """INSERT INTO sets (code, name, released_at, standard_until)
-               VALUES (?, ?, ?, ?)
+            """INSERT INTO sets (code, name, released_at, standard_until,
+                   standard_until_arena)
+               VALUES (?, ?, ?, ?, ?)
                ON CONFLICT(code) DO UPDATE SET name=excluded.name,
                  released_at=excluded.released_at,
-                 standard_until=excluded.standard_until""",
+                 standard_until=excluded.standard_until,
+                 standard_until_arena=excluded.standard_until_arena""",
             (s["code"], s["name"], s.get("released_at"),
-             s.get("standard_until")))
+             s.get("standard_until"), s.get("standard_until_arena")))
     total_prints = 0
     ja_all = []
     for s in sets:

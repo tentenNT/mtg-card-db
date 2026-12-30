@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS sets (
     code TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     released_at TEXT,
-    standard_until TEXT
+    standard_until TEXT,
+    standard_until_arena TEXT
 );
 CREATE TABLE IF NOT EXISTS cards (
     oracle_id TEXT PRIMARY KEY,
@@ -64,13 +65,18 @@ def load_sets():
     return json.loads((HERE / "sets.json").read_text(encoding="utf-8"))
 
 
-def legal_on(con, oracle_id, date):
-    """date（YYYY-MM-DD）に合法なら True。standard_until 未定は合法扱い。"""
+def legal_on(con, oracle_id, date, fmt="paper"):
+    """date（YYYY-MM-DD）に合法なら True。終了日未定は合法扱い。
+
+    fmt は "paper"（紙）か "arena"（MTG Arena）。終了日は
+    最後に合法な日を保持する。
+    """
+    column = "standard_until_arena" if fmt == "arena" else "standard_until"
     row = con.execute(
-        """SELECT 1 FROM printings p JOIN sets s ON s.code = p.set_code
+        f"""SELECT 1 FROM printings p JOIN sets s ON s.code = p.set_code
            WHERE p.oracle_id = ?
              AND s.released_at <= ?
-             AND (s.standard_until IS NULL OR s.standard_until >= ?)
+             AND (s.{column} IS NULL OR s.{column} >= ?)
            LIMIT 1""",
         (oracle_id, date, date),
     ).fetchone()

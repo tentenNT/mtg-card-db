@@ -1,3 +1,4 @@
+import gzip
 import json
 import sys
 import tempfile
@@ -13,9 +14,11 @@ from common import connect, legal_on
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 SETS = [
     {"code": "woe", "name": "Wilds of Eldraine",
-     "released_at": "2023-09-08", "standard_until": "2027-01-29"},
+     "released_at": "2023-09-08", "standard_until": "2027-01-29",
+     "standard_until_arena": "2027-02-01"},
     {"code": "fdn", "name": "Foundations",
-     "released_at": "2024-11-15", "standard_until": "2029-01-01"},
+     "released_at": "2024-11-15", "standard_until": None,
+     "standard_until_arena": None},
 ]
 
 
@@ -61,9 +64,6 @@ class ToolsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             deck_mod.report(self.con, main, side, "2027-02-03")
 
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class ReviewFixesTest(unittest.TestCase):
@@ -116,3 +116,50 @@ class ReviewFixesTest(unittest.TestCase):
         count = con.execute("SELECT COUNT(*) FROM cards").fetchone()[0]
         con.close()
         self.assertGreater(count, 0)
+
+
+class SecondReviewTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = str(Path(self.tmp.name) / "cards.sqlite3")
+        build_mod.build(self.db, from_dir=str(FIXTURES), sets=SETS)
+        self.con = connect(self.db)
+
+    def tearDown(self):
+        self.con.close()
+        self.tmp.cleanup()
+
+    def test_paper_and_arena_rotation_differ(self):
+        # 2027-01-30 は紙では不合法、Arenaではまだ合法
+        self.assertFalse(legal_on(self.con, "o3", "2027-01-30", "paper"))
+        self.assertTrue(legal_on(self.con, "o3", "2027-01-30", "arena"))
+        self.assertFalse(legal_on(self.con, "o3", "2027-02-02", "arena"))
+
+    def test_printing_mismatch_is_error(self):
+        main, side = deck_mod.parse_deck(
+            "Deck\n4 Llanowar Elves (FDN) 999\n")
+        with self.assertRaises(ValueError):
+            deck_mod.report(self.con, main, side, "2027-02-03")
+
+    def test_stale_tagger_tags_removed_on_rebuild(self):
+        tagger = Path(self.tmp.name) / "oracle-tags.jsonl.gz"
+        with gzip.open(tagger, "wt", encoding="utf-8") as f:
+            f.write(json.dumps({
+                "id": "t1", "slug": "ramp", "parent_ids": [],
+                "taggings": [{"oracle_id": "o2"}]}) + "\n")
+        build_mod.build(self.db, from_dir=str(FIXTURES), sets=SETS,
+                        tagger_path=str(tagger))
+        con = connect(self.db)
+        self.assertEqual(con.execute(
+            "SELECT COUNT(*) FROM tagger_tags").fetchone()[0], 1)
+        con.close()
+        # Tagger無しで再構築すると古いタグは残らない
+        build_mod.build(self.db, from_dir=str(FIXTURES), sets=SETS)
+        con = connect(self.db)
+        self.assertEqual(con.execute(
+            "SELECT COUNT(*) FROM tagger_tags").fetchone()[0], 0)
+        con.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
