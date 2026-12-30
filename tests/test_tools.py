@@ -42,6 +42,12 @@ class ToolsTest(unittest.TestCase):
         ).fetchone()
         self.assertEqual(row[0], "ラノワールのエルフ")
 
+    def test_ja_text(self):
+        row = self.con.execute(
+            "SELECT oracle_text_ja FROM cards "
+            "WHERE name_en = 'Llanowar Elves'").fetchone()
+        self.assertEqual(row[0], "{T}：{G}を加える。")
+
     def test_reprint_keeps_legality(self):
         # Old Card は WOE と FDN の両方に印刷があるのでローテーション後も合法
         self.assertTrue(legal_on(self.con, "o1", "2027-02-03"))

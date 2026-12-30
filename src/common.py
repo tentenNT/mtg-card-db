@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS cards (
     cmc REAL,
     type_line TEXT,
     oracle_text TEXT,
+    oracle_text_ja TEXT,
     colors TEXT,
     color_identity TEXT,
     power TEXT,
