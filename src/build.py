@@ -36,18 +36,20 @@ def fetch_search(query):
     url = API + "?" + urllib.parse.urlencode(
         {"q": query, "unique": "prints", "order": "set"})
     out = []
+    first_request = True
     while url:
         req = urllib.request.Request(url, headers=HEADERS)
         try:
             with urllib.request.urlopen(req, timeout=60) as res:
                 data = json.load(res)
         except urllib.error.HTTPError as e:
-            if e.code == 404 and not out:
+            if e.code == 404 and first_request:
                 # 最初のリクエストの404だけ「該当なし」とする
                 # （日本語印刷が無いセットなど）。ページ途中の404は
                 # 不完全な取得になるため例外にする。
                 return out
             raise
+        first_request = False
         out.extend(data.get("data", []))
         url = data.get("next_page") if data.get("has_more") else None
         if url:

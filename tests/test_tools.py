@@ -214,5 +214,20 @@ class FetchSearchTest(unittest.TestCase):
                 build_mod.fetch_search("set:woe lang:en")
 
 
+    def test_empty_first_page_then_404_raises(self):
+        page1 = json.dumps({
+            "data": [], "has_more": True,
+            "next_page": "https://api.scryfall.com/next"}).encode()
+        responses = [io.BytesIO(page1), self._http_error(404)]
+        def fake_open(req, timeout=None):
+            r = responses.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            return r
+        with mock.patch("build.urllib.request.urlopen", side_effect=fake_open):
+            with self.assertRaises(urllib.error.HTTPError):
+                build_mod.fetch_search("set:woe lang:en")
+
+
 if __name__ == "__main__":
     unittest.main()
