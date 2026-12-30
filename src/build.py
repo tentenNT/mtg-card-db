@@ -144,31 +144,41 @@ JA_CHARS = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 
 
 def ja_best(ja_cards):
-    """oracle_id ごとに最良の日本語印刷を選ぶ。
+    """oracle_id ごとに日本語名と日本語本文を独立に選ぶ。
 
     日本語印刷の中にも名前や本文が英語のままのものがあるため、
-    日本語の文字を含む名前・本文を持つ印刷を優先し、その中では
-    最新の印刷を選ぶ。
+    名前・本文それぞれについて、日本語の文字を含むものを優先し、
+    その中では最新の印刷を選ぶ。片方だけ日本語の印刷同士を
+    組み合わせても、もう片方を失わない。
     """
-    best = {}
+    best_name = {}
+    best_text = {}
     for card in ja_cards:
-        name = ja_name(card)
-        if not name:
-            continue
-        text = ja_text(card)
-        name_ja = bool(JA_CHARS.search(name))
-        text_ja = bool(text and JA_CHARS.search(text))
-        score = (name_ja + text_ja, name_ja, card.get("released_at", ""))
         oid = card["oracle_id"]
-        if oid not in best or score > best[oid][0]:
-            best[oid] = (score, name, text)
+        released = card.get("released_at", "")
+        name = ja_name(card)
+        if name:
+            score = (bool(JA_CHARS.search(name)), released)
+            if oid not in best_name or score > best_name[oid][0]:
+                best_name[oid] = (score, name)
+        text = ja_text(card)
+        if text:
+            score = (bool(JA_CHARS.search(text)), released)
+            if oid not in best_text or score > best_text[oid][0]:
+                best_text[oid] = (score, text)
+    best = {}
+    for oid in set(best_name) | set(best_text):
+        best[oid] = (
+            best_name[oid][1] if oid in best_name else None,
+            best_text[oid][1] if oid in best_text else None,
+        )
     return best
 
 
 def apply_ja_names(con, ja_cards):
     """oracle_id ごとに日本語印刷名と印刷テキストを入れる。"""
     best = ja_best(ja_cards)
-    for oid, (_, name, text) in best.items():
+    for oid, (name, text) in best.items():
         con.execute(
             "UPDATE cards SET name_ja = ?, oracle_text_ja = ? "
             "WHERE oracle_id = ?", (name, text, oid))
@@ -185,12 +195,8 @@ def ja_missing_targets(con, ja_cards):
     targets = []
     for oid, oracle_text in con.execute(
             "SELECT oracle_id, oracle_text FROM cards"):
-        entry = best.get(oid)
-        if entry is None:
-            targets.append(oid)
-            continue
-        _, name, text = entry
-        if not JA_CHARS.search(name):
+        name, text = best.get(oid, (None, None))
+        if not (name and JA_CHARS.search(name)):
             targets.append(oid)
         elif oracle_text and oracle_text.strip() and not (
                 text and JA_CHARS.search(text)):

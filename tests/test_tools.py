@@ -346,7 +346,7 @@ class ArenaBannedFacesTest(unittest.TestCase):
 
 
     def test_ja_print_mixed_cases(self):
-        # 日本語の項目数が多い印刷を選び、同数なら名前が日本語の印刷を優先
+        # 名前と本文は独立に選ぶ。片方だけ日本語の印刷同士でも両方残る
         build_mod.apply_ja_names(self.con, [
             {"oracle_id": "o2", "printed_name": "日本語の名前",
              "printed_text": "English text", "released_at": "2025-01-01"},
@@ -365,7 +365,8 @@ class ArenaBannedFacesTest(unittest.TestCase):
         row = self.con.execute(
             "SELECT name_ja, oracle_text_ja FROM cards "
             "WHERE oracle_id = 'o2'").fetchone()
-        self.assertEqual(tuple(row), ("別の日本語名", "日本語の本文"))
+        # 名前は最新の日本語名、本文は日本語本文を持つ印刷から採る
+        self.assertEqual(tuple(row), ("日本語の名前", "日本語の本文"))
 
 
     def test_ja_extra_fills_out_of_scope_japanese(self):
@@ -387,6 +388,38 @@ class ArenaBannedFacesTest(unittest.TestCase):
         row = self.con.execute(
             "SELECT name_ja FROM cards WHERE oracle_id = 'o2'").fetchone()
         self.assertEqual(row[0], "ラノワールのエルフ")
+
+
+    def test_ja_extra_partial_name_missing_keeps_text(self):
+        # 対象セット内に日本語本文があり名前だけ不足: 補完しても本文維持
+        build_mod.apply_ja_names(self.con, [
+            {"oracle_id": "o3", "printed_name": "English Name",
+             "printed_text": "対象セット内の日本語本文",
+             "released_at": "2024-01-01"},
+            {"oracle_id": "o3", "printed_name": "範囲外の日本語名",
+             "printed_text": "English text", "released_at": "2013-01-01"},
+        ])
+        row = self.con.execute(
+            "SELECT name_ja, oracle_text_ja FROM cards "
+            "WHERE oracle_id = 'o3'").fetchone()
+        self.assertEqual(tuple(row),
+                         ("範囲外の日本語名", "対象セット内の日本語本文"))
+
+
+    def test_ja_extra_partial_text_missing_keeps_name(self):
+        # 対象セット内に日本語名があり本文だけ不足: 補完しても名前維持
+        build_mod.apply_ja_names(self.con, [
+            {"oracle_id": "o3", "printed_name": "対象セット内の日本語名",
+             "printed_text": "English text", "released_at": "2024-01-01"},
+            {"oracle_id": "o3", "printed_name": "English Name",
+             "printed_text": "範囲外の日本語本文",
+             "released_at": "2013-01-01"},
+        ])
+        row = self.con.execute(
+            "SELECT name_ja, oracle_text_ja FROM cards "
+            "WHERE oracle_id = 'o3'").fetchone()
+        self.assertEqual(tuple(row),
+                         ("対象セット内の日本語名", "範囲外の日本語本文"))
 
 
 if __name__ == "__main__":
