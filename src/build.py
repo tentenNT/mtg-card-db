@@ -143,30 +143,93 @@ def upsert_card(con, card):
 JA_CHARS = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 
 
-def apply_ja_names(con, ja_cards):
-    """oracle_id ごとに日本語印刷名と印刷テキストを入れる。
+def ja_best(ja_cards):
+    """oracle_id ごとに日本語名と日本語本文を独立に選ぶ。
 
     日本語印刷の中にも名前や本文が英語のままのものがあるため、
-    日本語の文字を含む名前・本文を持つ印刷を優先し、その中では
-    最新の印刷を選ぶ。
+    名前・本文それぞれについて、日本語の文字を含むものだけを
+    候補とし、その中では最新の印刷を選ぶ。日本語候補が無い項目は
+    None（DBではNULL）とし、英語の値を代替として保存しない。
+    片方だけ日本語の印刷同士を組み合わせても、もう片方を失わない。
     """
-    best = {}
+    best_name = {}
+    best_text = {}
     for card in ja_cards:
-        name = ja_name(card)
-        if not name:
-            continue
-        text = ja_text(card)
-        name_ja = bool(JA_CHARS.search(name))
-        text_ja = bool(text and JA_CHARS.search(text))
-        score = (name_ja + text_ja, name_ja, card.get("released_at", ""))
         oid = card["oracle_id"]
-        if oid not in best or score > best[oid][0]:
-            best[oid] = (score, name, text)
-    for oid, (_, name, text) in best.items():
+        released = card.get("released_at", "")
+        name = ja_name(card)
+        if name and JA_CHARS.search(name):
+            if oid not in best_name or released > best_name[oid][0]:
+                best_name[oid] = (released, name)
+        text = ja_text(card)
+        if text and JA_CHARS.search(text):
+            if oid not in best_text or released > best_text[oid][0]:
+                best_text[oid] = (released, text)
+    best = {}
+    for oid in {c["oracle_id"] for c in ja_cards}:
+        best[oid] = (
+            best_name[oid][1] if oid in best_name else None,
+            best_text[oid][1] if oid in best_text else None,
+        )
+    return best
+
+
+def apply_ja_names(con, ja_cards):
+    """oracle_id ごとに日本語印刷名と印刷テキストを入れる。"""
+    best = ja_best(ja_cards)
+    for oid, (name, text) in best.items():
         con.execute(
             "UPDATE cards SET name_ja = ?, oracle_text_ja = ? "
             "WHERE oracle_id = ?", (name, text, oid))
     return len(best)
+
+
+def ja_missing_targets(con, ja_cards):
+    """対象セット内の日本語印刷で名前・本文が埋まらないカード。
+
+    日本語印刷が範囲外セットにだけあるカード（再録先にだけ
+    日本語が登録されている等）を、範囲外検索の対象にする。
+    """
+    best = ja_best(ja_cards)
+    targets = []
+    for oid, oracle_text in con.execute(
+            "SELECT oracle_id, oracle_text FROM cards"):
+        name, text = best.get(oid, (None, None))
+        if not (name and JA_CHARS.search(name)):
+            targets.append(oid)
+        elif oracle_text and oracle_text.strip() and not (
+                text and JA_CHARS.search(text)):
+            targets.append(oid)
+    return targets
+
+
+def fetch_ja_extra(con, ja_cards, from_dir=None):
+    """範囲外セットの日本語印刷を、欠けているカード分だけ取得する。
+
+    取得した印刷は日本語名・本文の材料としてだけ使い、
+    printings へは入れない（対象セットの印刷ではないため）。
+    オフライン構築では ja-extra.json があればそれを読む。
+    """
+    targets = ja_missing_targets(con, ja_cards)
+    if not targets:
+        return []
+    if from_dir:
+        path = Path(from_dir) / "ja-extra.json"
+        if not path.exists():
+            return []
+        cards = json.loads(path.read_text(encoding="utf-8"))
+        wanted = set(targets)
+        return [c for c in cards if c.get("oracle_id") in wanted]
+    out = []
+    for i in range(0, len(targets), 20):
+        chunk = targets[i:i + 20]
+        query = "lang:ja (" + " or ".join(
+            f"oracleid:{oid}" for oid in chunk) + ")"
+        out.extend(fetch_search(query))
+        time.sleep(0.1)
+    print(f"# ja-extra: targets={len(targets)} prints={len(out)}",
+          file=sys.stderr)
+    return out
 
 
 def load_tagger(con, path):
@@ -256,6 +319,7 @@ def _build_into(db_path, from_dir=None, tagger_path=None, sets=None):
             con.commit()
             print(f"# {code}: prints={len(en)} ja_prints={len(ja)}",
                   file=sys.stderr)
+        ja_all.extend(fetch_ja_extra(con, ja_all, from_dir))
         apply_ja_names(con, ja_all)
         con.commit()
         tagger_rows = load_tagger(con, tagger_path) if tagger_path else 0
