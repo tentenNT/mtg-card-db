@@ -1,1 +1,134 @@
-[{"code":"woe","name":"Wilds of Eldraine","released_at":"2023-09-08","standard_until":"2027-01-29"},{"code":"lci","name":"The Lost Caverns of Ixalan","released_at":"2023-11-17","standard_until":"2027-01-29"},{"code":"mkm","name":"Murders at Karlov Manor","released_at":"2024-02-09","standard_until":"2027-01-29"},{"code":"otj","name":"Outlaws of Thunder Junction","released_at":"2024-04-19","standard_until":"2027-01-29"},{"code":"big","name":"The Big Score","released_at":"2024-04-19","standard_until":"2027-01-29"},{"code":"blb","name":"Bloomburrow","released_at":"2024-08-02","standard_until":"2027-01-29"},{"code":"dsk","name":"Duskmourn: House of Horror","released_at":"2024-09-27","standard_until":"2027-01-29"},{"code":"fdn","name":"Foundations","released_at":"2024-11-15","standard_until":"2029-01-01"},{"code":"dft","name":"Aetherdrift","released_at":"2025-02-14","standard_until":null},{"code":"tdm","name":"Tarkir: Dragonstorm","released_at":"2025-04-11","standard_until":null},{"code":"fin","name":"Final Fantasy","released_at":"2025-06-13","standard_until":null},{"code":"eoe","name":"Edge of Eternities","released_at":"2025-08-01","standard_until":null},{"code":"om1","name":"Through the Omenpaths","released_at":"2025-09-26","standard_until":null},{"code":"spm","name":"Marvel's Spider-Man","released_at":"2025-09-26","standard_until":null},{"code":"tla","name":"Avatar: The Last Airbender","released_at":"2025-11-21","standard_until":null}]
+[
+  {
+    "code": "woe",
+    "name": "Wilds of Eldraine",
+    "released_at": "2023-09-08",
+    "standard_until": "2027-01-29"
+  },
+  {
+    "code": "lci",
+    "name": "The Lost Caverns of Ixalan",
+    "released_at": "2023-11-17",
+    "standard_until": "2027-01-29"
+  },
+  {
+    "code": "mkm",
+    "name": "Murders at Karlov Manor",
+    "released_at": "2024-02-09",
+    "standard_until": "2027-01-29"
+  },
+  {
+    "code": "otj",
+    "name": "Outlaws of Thunder Junction",
+    "released_at": "2024-04-19",
+    "standard_until": "2027-01-29"
+  },
+  {
+    "code": "big",
+    "name": "The Big Score",
+    "released_at": "2024-04-19",
+    "standard_until": "2027-01-29"
+  },
+  {
+    "code": "blb",
+    "name": "Bloomburrow",
+    "released_at": "2024-08-02",
+    "standard_until": "2027-01-29"
+  },
+  {
+    "code": "dsk",
+    "name": "Duskmourn: House of Horror",
+    "released_at": "2024-09-27",
+    "standard_until": "2027-01-29"
+  },
+  {
+    "code": "fdn",
+    "name": "Foundations",
+    "released_at": "2024-11-15",
+    "standard_until": "2029-01-01"
+  },
+  {
+    "code": "dft",
+    "name": "Aetherdrift",
+    "released_at": "2025-02-14",
+    "standard_until": null
+  },
+  {
+    "code": "tdm",
+    "name": "Tarkir: Dragonstorm",
+    "released_at": "2025-04-11",
+    "standard_until": null
+  },
+  {
+    "code": "fin",
+    "name": "Final Fantasy",
+    "released_at": "2025-06-13",
+    "standard_until": null
+  },
+  {
+    "code": "eoe",
+    "name": "Edge of Eternities",
+    "released_at": "2025-08-01",
+    "standard_until": null
+  },
+  {
+    "code": "om1",
+    "name": "Through the Omenpaths",
+    "released_at": "2025-09-26",
+    "standard_until": null
+  },
+  {
+    "code": "spm",
+    "name": "Marvel's Spider-Man",
+    "released_at": "2025-09-26",
+    "standard_until": null
+  },
+  {
+    "code": "tla",
+    "name": "Avatar: The Last Airbender",
+    "released_at": "2025-11-21",
+    "standard_until": null
+  },
+  {
+    "code": "ecl",
+    "name": "Lorwyn Eclipsed",
+    "released_at": "2026-01-23",
+    "standard_until": null
+  },
+  {
+    "code": "tmt",
+    "name": "Teenage Mutant Ninja Turtles",
+    "released_at": "2026-03-06",
+    "standard_until": null
+  },
+  {
+    "code": "sos",
+    "name": "Secrets of Strixhaven",
+    "released_at": "2026-04-24",
+    "standard_until": null
+  },
+  {
+    "code": "msh",
+    "name": "Marvel Super Heroes",
+    "released_at": "2026-06-26",
+    "standard_until": null
+  },
+  {
+    "code": "hob",
+    "name": "The Hobbit",
+    "released_at": "2026-08-14",
+    "standard_until": null
+  },
+  {
+    "code": "fra",
+    "name": "Reality Fracture",
+    "released_at": "2026-10-02",
+    "standard_until": null
+  },
+  {
+    "code": "trk",
+    "name": "Star Trek",
+    "released_at": "2026-11-13",
+    "standard_until": null
+  }
+]

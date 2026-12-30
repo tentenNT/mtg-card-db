@@ -1,3 +1,4 @@
+import json
 import sys
 import tempfile
 import unittest
@@ -63,3 +64,55 @@ class ToolsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewFixesTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = str(Path(self.tmp.name) / "cards.sqlite3")
+        build_mod.build(self.db, from_dir=str(FIXTURES), sets=SETS)
+        self.con = connect(self.db)
+
+    def tearDown(self):
+        self.con.close()
+        self.tmp.cleanup()
+
+    def test_legality_boundaries(self):
+        # Rotating Card は WOE のみ: 発売日前は不合法、期間中は合法、
+        # ローテーション後は不合法
+        self.assertFalse(legal_on(self.con, "o3", "2023-09-07"))
+        self.assertTrue(legal_on(self.con, "o3", "2023-09-08"))
+        self.assertTrue(legal_on(self.con, "o3", "2027-01-29"))
+        self.assertFalse(legal_on(self.con, "o3", "2027-01-30"))
+
+    def test_arena_export_format(self):
+        main, side = deck_mod.parse_deck(
+            "Deck\n4 Llanowar Elves (FDN) 227\n2 Old Card\n")
+        self.assertEqual(main[0], (4, "Llanowar Elves", "fdn", "227"))
+        self.assertEqual(main[1], (2, "Old Card", None, None))
+        text = deck_mod.report(self.con, main, side, "2027-02-03")
+        self.assertIn("ラノワールのエルフ", text)
+        self.assertIn("common 4枚", text)
+
+    def test_rebuild_removes_stale_rows(self):
+        # 取得元から消えたカードは再構築で残らない
+        smaller = Path(self.tmp.name) / "smaller"
+        smaller.mkdir()
+        (smaller / "woe.json").write_text("[]")
+        (smaller / "fdn.json").write_text(
+            (FIXTURES / "fdn.json").read_text(encoding="utf-8"),
+            encoding="utf-8")
+        build_mod.build(self.db, from_dir=str(smaller), sets=SETS)
+        con = connect(self.db)
+        names = {r[0] for r in con.execute("SELECT name_en FROM cards")}
+        con.close()
+        self.assertNotIn("Rotating Card", names)
+
+    def test_failed_build_keeps_existing_db(self):
+        with self.assertRaises(Exception):
+            build_mod.build(self.db, from_dir=str(Path(self.tmp.name) / "nope"),
+                            sets=SETS)
+        con = connect(self.db)
+        count = con.execute("SELECT COUNT(*) FROM cards").fetchone()[0]
+        con.close()
+        self.assertGreater(count, 0)

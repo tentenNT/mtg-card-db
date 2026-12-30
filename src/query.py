@@ -39,8 +39,9 @@ def search(con, name=None, color=None, type_=None, cmc=None, tag=None,
         where.append(
             "EXISTS (SELECT 1 FROM printings p JOIN sets s "
             "ON s.code = p.set_code WHERE p.oracle_id = c.oracle_id "
+            "AND s.released_at <= ? "
             "AND (s.standard_until IS NULL OR s.standard_until >= ?))")
-        params.append(legal)
+        params += [legal, legal]
     sql = "SELECT c.* FROM cards c"
     if where:
         sql += " WHERE " + " AND ".join(where)

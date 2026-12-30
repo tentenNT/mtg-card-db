@@ -69,9 +69,10 @@ def legal_on(con, oracle_id, date):
     row = con.execute(
         """SELECT 1 FROM printings p JOIN sets s ON s.code = p.set_code
            WHERE p.oracle_id = ?
+             AND s.released_at <= ?
              AND (s.standard_until IS NULL OR s.standard_until >= ?)
            LIMIT 1""",
-        (oracle_id, date),
+        (oracle_id, date, date),
     ).fetchone()
     return row is not None
 

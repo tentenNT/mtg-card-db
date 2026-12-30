@@ -39,24 +39,39 @@ def parse_deck(text):
         if line.lower() == "sideboard":
             cur = side
             continue
-        m = re.match(r"^(\d+)\s+(.+)$", line)
+        m = re.match(r"^(\d+)\s+(.+?)(?:\s+\(([A-Za-z0-9]+)\)\s+(\S+))?$",
+                     line)
         if m and cur is not None:
-            cur.append((int(m.group(1)), m.group(2).strip()))
+            cur.append((int(m.group(1)), m.group(2).strip(),
+                        m.group(3).lower() if m.group(3) else None,
+                        m.group(4)))
     return main, side
 
 
-def lookup(con, name):
+def lookup(con, name, set_code=None, collector_number=None):
+    """カードを引く。セットと番号があれば印刷も特定して rarity を付ける。"""
     row = con.execute(
         "SELECT * FROM cards WHERE name_en = ?", (name,)).fetchone()
     if row is None:  # 両面カードの表面名で引く
         row = con.execute(
             "SELECT * FROM cards WHERE name_en LIKE ?",
             (name + " //%",)).fetchone()
-    return row
+    if row is None:
+        return None
+    result = dict(row)
+    if set_code and collector_number:
+        printing = con.execute(
+            """SELECT rarity FROM printings
+               WHERE oracle_id = ? AND set_code = ?
+                 AND collector_number = ?""",
+            (row["oracle_id"], set_code, collector_number)).fetchone()
+        result["printing_rarity"] = printing[0] if printing else None
+    return result
 
 
 def report(con, main_deck, side, rotate_on):
-    missing = [n for _, n in main_deck + side if lookup(con, n) is None]
+    missing = [e[1] for e in main_deck + side
+               if lookup(con, e[1], e[2], e[3]) is None]
     if missing:
         raise ValueError(f"DBに無いカード: {missing}")
 
@@ -70,11 +85,11 @@ def report(con, main_deck, side, rotate_on):
     out = []
 
     def table(entries, title):
-        out.append(f"\n## {title}（{sum(n for n, _ in entries)}枚）\n")
+        out.append(f"\n## {title}（{sum(e[0] for e in entries)}枚）\n")
         out.append("| 枚数 | 日本語名 | コスト | タイプ | 役割 | 落ちる |")
         out.append("|---|---|---|---|---|---|")
-        for n, name in entries:
-            r = lookup(con, name)
+        for n, name, set_code, num in entries:
+            r = lookup(con, name, set_code, num)
             ja = r["name_ja"] or f"{name}（日本語版なし）"
             drops = not legal_on(con, r["oracle_id"], rotate_on)
             out.append(
@@ -88,9 +103,9 @@ def report(con, main_deck, side, rotate_on):
 
     curve, types, rarity = Counter(), Counter(), Counter()
     rotating, cmc_sum, cmc_n = [], 0.0, 0
-    for n, name in main_deck:
-        r = lookup(con, name)
-        rarity[latest_rarity(con, r["oracle_id"])] += n
+    for n, name, set_code, num in main_deck:
+        r = lookup(con, name, set_code, num)
+        rarity[r.get("printing_rarity") or latest_rarity(con, r["oracle_id"])] += n
         if "Land" in r["type_line"]:
             types["土地"] += n
         else:
@@ -109,9 +124,9 @@ def report(con, main_deck, side, rotate_on):
         if not legal_on(con, r["oracle_id"], rotate_on):
             rotating.append(f"{r['name_ja'] or name}×{n}")
     side_rarity, side_rotating = Counter(), []
-    for n, name in side:
-        r = lookup(con, name)
-        side_rarity[latest_rarity(con, r["oracle_id"])] += n
+    for n, name, set_code, num in side:
+        r = lookup(con, name, set_code, num)
+        side_rarity[r.get("printing_rarity") or latest_rarity(con, r["oracle_id"])] += n
         if not legal_on(con, r["oracle_id"], rotate_on):
             side_rotating.append(f"{r['name_ja'] or name}×{n}")
 

@@ -11,6 +11,7 @@
 """
 import argparse
 import datetime
+import os
 import gzip
 import json
 import sys
@@ -141,6 +142,24 @@ def load_tagger(con, path):
 
 
 def build(db_path, from_dir=None, tagger_path=None, sets=None):
+    """一時DBへ全件構築し、成功時のみ本来のDBへ置き換える。
+
+    取得元から消えた印刷・タグは残らず、失敗しても既存DBは壊れない。
+    """
+    tmp_path = f"{db_path}.tmp"
+    if os.path.exists(tmp_path):
+        os.remove(tmp_path)
+    try:
+        meta = _build_into(tmp_path, from_dir, tagger_path, sets)
+    except BaseException:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        raise
+    os.replace(tmp_path, db_path)
+    return meta
+
+
+def _build_into(db_path, from_dir=None, tagger_path=None, sets=None):
     con = connect(db_path)
     init_schema(con)
     sets = sets if sets is not None else load_sets()
