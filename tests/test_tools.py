@@ -368,5 +368,26 @@ class ArenaBannedFacesTest(unittest.TestCase):
         self.assertEqual(tuple(row), ("別の日本語名", "日本語の本文"))
 
 
+    def test_ja_extra_fills_out_of_scope_japanese(self):
+        # 範囲外セットにだけ日本語印刷があるカードは ja-extra で埋まる
+        row = self.con.execute(
+            "SELECT name_ja, oracle_text_ja FROM cards "
+            "WHERE oracle_id = 'o3'").fetchone()
+        self.assertEqual(tuple(row), ("範囲外のカード", "範囲外の本文"))
+        # 範囲外印刷は printings へ入らない
+        count = self.con.execute(
+            "SELECT COUNT(*) FROM printings WHERE set_code = 'ths'"
+        ).fetchone()[0]
+        self.assertEqual(count, 0)
+
+
+    def test_ja_extra_does_not_override_complete_japanese(self):
+        # 既に日本語が埋まっているカードは対象外で、古い範囲外印刷に
+        # 置き換わらない
+        row = self.con.execute(
+            "SELECT name_ja FROM cards WHERE oracle_id = 'o2'").fetchone()
+        self.assertEqual(row[0], "ラノワールのエルフ")
+
+
 if __name__ == "__main__":
     unittest.main()
