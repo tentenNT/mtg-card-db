@@ -1,0 +1,185 @@
+import gzip
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+import build as build_mod
+import deck as deck_mod
+import query as query_mod
+from common import connect, legal_on
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+SETS = [
+    {"code": "woe", "name": "Wilds of Eldraine",
+     "released_at": "2023-09-08", "standard_until": "2027-01-29",
+     "standard_until_arena": "2027-02-01"},
+    {"code": "fdn", "name": "Foundations",
+     "released_at": "2024-11-15", "standard_until": None,
+     "standard_until_arena": None},
+]
+
+
+class ToolsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = str(Path(self.tmp.name) / "cards.sqlite3")
+        build_mod.build(self.db, from_dir=str(FIXTURES), sets=SETS)
+        self.con = connect(self.db)
+
+    def tearDown(self):
+        self.con.close()
+        self.tmp.cleanup()
+
+    def test_ja_name(self):
+        row = self.con.execute(
+            "SELECT name_ja FROM cards WHERE name_en = 'Llanowar Elves'"
+        ).fetchone()
+        self.assertEqual(row[0], "ラノワールのエルフ")
+
+    def test_reprint_keeps_legality(self):
+        # Old Card は WOE と FDN の両方に印刷があるのでローテーション後も合法
+        self.assertTrue(legal_on(self.con, "o1", "2027-02-03"))
+        self.assertTrue(legal_on(self.con, "o2", "2027-02-03"))
+
+    def test_query_by_ja_name_and_color(self):
+        rows = query_mod.search(self.con, name="ラノワール")
+        self.assertEqual([r["name_en"] for r in rows], ["Llanowar Elves"])
+        rows = query_mod.search(self.con, color="G", cmc=1)
+        self.assertEqual([r["name_en"] for r in rows], ["Llanowar Elves"])
+
+    def test_deck_report(self):
+        main, side = deck_mod.parse_deck(
+            "Deck\n4 Llanowar Elves\n2 Old Card\n\nSideboard\n1 Old Card\n")
+        text = deck_mod.report(self.con, main, side, "2027-02-03")
+        self.assertIn("ラノワールのエルフ", text)
+        self.assertIn("古いカード", text)
+        self.assertIn("1マナ 4枚", text)
+        self.assertIn("合法でない（メイン）: なし", text)
+
+    def test_deck_missing_card(self):
+        main, side = deck_mod.parse_deck("Deck\n4 No Such Card\n")
+        with self.assertRaises(ValueError):
+            deck_mod.report(self.con, main, side, "2027-02-03")
+
+
+
+class ReviewFixesTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = str(Path(self.tmp.name) / "cards.sqlite3")
+        build_mod.build(self.db, from_dir=str(FIXTURES), sets=SETS)
+        self.con = connect(self.db)
+
+    def tearDown(self):
+        self.con.close()
+        self.tmp.cleanup()
+
+    def test_legality_boundaries(self):
+        # Rotating Card は WOE のみ: 発売日前は不合法、期間中は合法、
+        # ローテーション後は不合法
+        self.assertFalse(legal_on(self.con, "o3", "2023-09-07"))
+        self.assertTrue(legal_on(self.con, "o3", "2023-09-08"))
+        self.assertTrue(legal_on(self.con, "o3", "2027-01-29"))
+        self.assertFalse(legal_on(self.con, "o3", "2027-01-30"))
+
+    def test_arena_export_format(self):
+        main, side = deck_mod.parse_deck(
+            "Deck\n4 Llanowar Elves (FDN) 227\n2 Old Card\n")
+        self.assertEqual(main[0], (4, "Llanowar Elves", "fdn", "227"))
+        self.assertEqual(main[1], (2, "Old Card", None, None))
+        text = deck_mod.report(self.con, main, side, "2027-02-03")
+        self.assertIn("ラノワールのエルフ", text)
+        self.assertIn("common 4枚", text)
+
+    def test_rebuild_removes_stale_rows(self):
+        # 取得元から消えたカードは再構築で残らない
+        smaller = Path(self.tmp.name) / "smaller"
+        smaller.mkdir()
+        (smaller / "woe.json").write_text("[]")
+        (smaller / "fdn.json").write_text(
+            (FIXTURES / "fdn.json").read_text(encoding="utf-8"),
+            encoding="utf-8")
+        build_mod.build(self.db, from_dir=str(smaller), sets=SETS)
+        con = connect(self.db)
+        names = {r[0] for r in con.execute("SELECT name_en FROM cards")}
+        con.close()
+        self.assertNotIn("Rotating Card", names)
+
+    def test_failed_build_removes_tmp_db(self):
+        # 構築途中で例外が起きても一時DBは削除され、既存DBは維持される
+        broken = Path(self.tmp.name) / "broken"
+        broken.mkdir()
+        (broken / "woe.json").write_text("{not json", encoding="utf-8")
+        (broken / "fdn.json").write_text("[]", encoding="utf-8")
+        with self.assertRaises(Exception):
+            build_mod.build(self.db, from_dir=str(broken), sets=SETS)
+        self.assertFalse(Path(self.db + ".tmp").exists())
+        con = connect(self.db)
+        self.assertGreater(
+            con.execute("SELECT COUNT(*) FROM cards").fetchone()[0], 0)
+        con.close()
+
+    def test_failed_build_keeps_existing_db(self):
+        with self.assertRaises(Exception):
+            build_mod.build(self.db, from_dir=str(Path(self.tmp.name) / "nope"),
+                            sets=SETS)
+        con = connect(self.db)
+        count = con.execute("SELECT COUNT(*) FROM cards").fetchone()[0]
+        con.close()
+        self.assertGreater(count, 0)
+
+
+class SecondReviewTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = str(Path(self.tmp.name) / "cards.sqlite3")
+        build_mod.build(self.db, from_dir=str(FIXTURES), sets=SETS)
+        self.con = connect(self.db)
+
+    def tearDown(self):
+        self.con.close()
+        self.tmp.cleanup()
+
+    def test_paper_and_arena_rotation_differ(self):
+        # 2027-01-30 は紙では不合法、Arenaではまだ合法
+        self.assertFalse(legal_on(self.con, "o3", "2027-01-30", "paper"))
+        self.assertTrue(legal_on(self.con, "o3", "2027-01-30", "arena"))
+        self.assertFalse(legal_on(self.con, "o3", "2027-02-02", "arena"))
+
+    def test_printing_mismatch_is_error(self):
+        main, side = deck_mod.parse_deck(
+            "Deck\n4 Llanowar Elves (FDN) 999\n")
+        with self.assertRaises(ValueError):
+            deck_mod.report(self.con, main, side, "2027-02-03")
+
+    def test_unknown_set_code_is_error(self):
+        main, side = deck_mod.parse_deck(
+            "Deck\n4 Llanowar Elves (XXX) 227\n")
+        with self.assertRaises(ValueError):
+            deck_mod.report(self.con, main, side, "2027-02-03")
+
+    def test_stale_tagger_tags_removed_on_rebuild(self):
+        tagger = Path(self.tmp.name) / "oracle-tags.jsonl.gz"
+        with gzip.open(tagger, "wt", encoding="utf-8") as f:
+            f.write(json.dumps({
+                "id": "t1", "slug": "ramp", "parent_ids": [],
+                "taggings": [{"oracle_id": "o2"}]}) + "\n")
+        build_mod.build(self.db, from_dir=str(FIXTURES), sets=SETS,
+                        tagger_path=str(tagger))
+        con = connect(self.db)
+        self.assertEqual(con.execute(
+            "SELECT COUNT(*) FROM tagger_tags").fetchone()[0], 1)
+        con.close()
+        # Tagger無しで再構築すると古いタグは残らない
+        build_mod.build(self.db, from_dir=str(FIXTURES), sets=SETS)
+        con = connect(self.db)
+        self.assertEqual(con.execute(
+            "SELECT COUNT(*) FROM tagger_tags").fetchone()[0], 0)
+        con.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
