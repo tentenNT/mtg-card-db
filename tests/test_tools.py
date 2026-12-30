@@ -300,6 +300,7 @@ class ArenaBannedFacesTest(unittest.TestCase):
 
     def test_banned_is_not_legal(self):
         self.assertFalse(legal_on(self.con, "o9", "2026-01-01"))
+        self.assertFalse(legal_on(self.con, "o9", "2026-01-01", fmt="arena"))
         rows = query_mod.search(self.con, legal="2026-01-01")
         self.assertNotIn("Banned Card", [r["name_en"] for r in rows])
 
