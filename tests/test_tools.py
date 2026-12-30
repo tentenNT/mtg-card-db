@@ -235,5 +235,48 @@ class FetchSearchTest(unittest.TestCase):
                 build_mod.fetch_search("set:woe lang:en")
 
 
+class GroqCandidateTest(unittest.TestCase):
+    """Groqの初期候補から、未カバーだったものを採用したテスト。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = str(Path(self.tmp.name) / "cards.sqlite3")
+        build_mod.build(self.db, from_dir=str(FIXTURES), sets=SETS)
+        self.con = connect(self.db)
+
+    def tearDown(self):
+        self.con.close()
+        self.tmp.cleanup()
+
+    def test_latest_ja_print_wins(self):
+        build_mod.apply_ja_names(self.con, [
+            {"oracle_id": "o2", "printed_name": "古い名前",
+             "printed_text": "古い本文", "released_at": "2020-01-01"},
+            {"oracle_id": "o2", "printed_name": "新しい名前",
+             "printed_text": "新しい本文", "released_at": "2025-01-01"},
+        ])
+        row = self.con.execute(
+            "SELECT name_ja, oracle_text_ja FROM cards "
+            "WHERE oracle_id = 'o2'").fetchone()
+        self.assertEqual(tuple(row), ("新しい名前", "新しい本文"))
+
+    def test_double_faced_ja_text(self):
+        card = {"card_faces": [
+            {"printed_name": "表面", "printed_text": "表の本文"},
+            {"printed_name": "裏面", "printed_text": "裏の本文"}]}
+        self.assertEqual(build_mod.ja_name(card), "表面")
+        self.assertEqual(build_mod.ja_text(card), "表の本文\n//\n裏の本文")
+
+    def test_query_legal_format_differs(self):
+        paper = query_mod.search(self.con, legal="2027-01-30", fmt="paper")
+        arena = query_mod.search(self.con, legal="2027-01-30", fmt="arena")
+        self.assertNotIn("Rotating Card", [r["name_en"] for r in paper])
+        self.assertIn("Rotating Card", [r["name_en"] for r in arena])
+
+    def test_query_combined_filters(self):
+        rows = query_mod.search(self.con, color="G", type_="Creature", cmc=1)
+        self.assertEqual([r["name_en"] for r in rows], ["Llanowar Elves"])
+
+
 if __name__ == "__main__":
     unittest.main()
