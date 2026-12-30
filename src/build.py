@@ -16,6 +16,7 @@ import gzip
 import json
 import sys
 import time
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -139,16 +140,28 @@ def upsert_card(con, card):
     )
 
 
+JA_CHARS = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
+
+
 def apply_ja_names(con, ja_cards):
-    """oracle_id ごとに最新の日本語印刷名と印刷テキストを入れる。"""
+    """oracle_id ごとに日本語印刷名と印刷テキストを入れる。
+
+    日本語印刷の中にも名前や本文が英語のままのものがあるため、
+    日本語の文字を含む名前・本文を持つ印刷を優先し、その中では
+    最新の印刷を選ぶ。
+    """
     best = {}
     for card in ja_cards:
         name = ja_name(card)
         if not name:
             continue
+        text = ja_text(card)
+        name_ja = bool(JA_CHARS.search(name))
+        text_ja = bool(text and JA_CHARS.search(text))
+        score = (name_ja + text_ja, name_ja, card.get("released_at", ""))
         oid = card["oracle_id"]
-        if oid not in best or card.get("released_at", "") > best[oid][0]:
-            best[oid] = (card.get("released_at", ""), name, ja_text(card))
+        if oid not in best or score > best[oid][0]:
+            best[oid] = (score, name, text)
     for oid, (_, name, text) in best.items():
         con.execute(
             "UPDATE cards SET name_ja = ?, oracle_text_ja = ? "
