@@ -16,7 +16,7 @@ from common import connect, latest_rarity
 
 
 def search(con, name=None, color=None, type_=None, cmc=None, tag=None,
-           legal=None, limit=50, fmt="paper"):
+           legal=None, limit=50, fmt="paper", arena=False):
     where, params = [], []
     if name:
         where.append("(c.name_en LIKE ? OR c.name_ja LIKE ?)")
@@ -35,7 +35,10 @@ def search(con, name=None, color=None, type_=None, cmc=None, tag=None,
             "EXISTS (SELECT 1 FROM tagger_tags t "
             "WHERE t.oracle_id = c.oracle_id AND t.slug = ?)")
         params.append(tag)
+    if arena:
+        where.append("c.arena = 1")
     if legal:
+        where.append("c.banned = 0")
         column = "standard_until_arena" if fmt == "arena" else "standard_until"
         where.append(
             "EXISTS (SELECT 1 FROM printings p JOIN sets s "
@@ -61,12 +64,14 @@ def main():
     ap.add_argument("--tag")
     ap.add_argument("--legal-on", dest="legal")
     ap.add_argument("--format", choices=["paper", "arena"], default="paper")
+    ap.add_argument("--arena", action="store_true",
+                    help="MTG Arenaで使えるカードだけ")
     ap.add_argument("--limit", type=int, default=50)
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
     con = connect(args.db)
     rows = search(con, args.name, args.color, args.type_, args.cmc,
-                  args.tag, args.legal, args.limit, args.format)
+                  args.tag, args.legal, args.limit, args.format, args.arena)
     if args.json:
         print(json.dumps([dict(r) for r in rows], ensure_ascii=False,
                          indent=2))
