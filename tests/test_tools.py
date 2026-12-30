@@ -322,5 +322,14 @@ class ArenaBannedFacesTest(unittest.TestCase):
         self.assertEqual(row[0], "4")
 
 
+    def test_arena_legal_excludes_paper_only(self):
+        self.assertTrue(legal_on(self.con, "o10", "2026-01-01", fmt="paper"))
+        self.assertFalse(legal_on(self.con, "o10", "2026-01-01", fmt="arena"))
+        rows = query_mod.search(self.con, legal="2026-01-01", fmt="arena")
+        self.assertNotIn("Paper Only Walker", [r["name_en"] for r in rows])
+        rows = query_mod.search(self.con, legal="2026-01-01", fmt="paper")
+        self.assertIn("Paper Only Walker", [r["name_en"] for r in rows])
+
+
 if __name__ == "__main__":
     unittest.main()

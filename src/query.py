@@ -39,6 +39,8 @@ def search(con, name=None, color=None, type_=None, cmc=None, tag=None,
         where.append("c.arena = 1")
     if legal:
         where.append("c.banned = 0")
+        if fmt == "arena":
+            where.append("c.arena = 1")
         column = "standard_until_arena" if fmt == "arena" else "standard_until"
         where.append(
             "EXISTS (SELECT 1 FROM printings p JOIN sets s "

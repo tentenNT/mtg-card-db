@@ -88,10 +88,12 @@ def legal_on(con, oracle_id, date, fmt="paper"):
     fmt は "paper"（紙）か "arena"（MTG Arena）。終了日は
     最後に合法な日を保持する。
     """
-    banned = con.execute(
-        "SELECT banned FROM cards WHERE oracle_id = ?", (oracle_id,)
+    card = con.execute(
+        "SELECT banned, arena FROM cards WHERE oracle_id = ?", (oracle_id,)
     ).fetchone()
-    if banned and banned[0]:
+    if card and card[0]:
+        return False
+    if fmt == "arena" and not (card and card[1]):
         return False
     column = "standard_until_arena" if fmt == "arena" else "standard_until"
     row = con.execute(
