@@ -67,6 +67,17 @@ def ja_name(card):
     return None
 
 
+def ja_text(card):
+    """日本語印刷テキスト。両面カードは面ごとに連結する。無ければ None。"""
+    if card.get("printed_text"):
+        return card["printed_text"]
+    faces = card.get("card_faces") or []
+    texts = [f.get("printed_text", "") for f in faces]
+    if any(texts):
+        return "\n//\n".join(texts)
+    return None
+
+
 def upsert_card(con, card):
     faces = card.get("card_faces") or [card]
     front = faces[0]
@@ -105,7 +116,7 @@ def upsert_card(con, card):
 
 
 def apply_ja_names(con, ja_cards):
-    """oracle_id ごとに最新の日本語印刷名を cards.name_ja へ入れる。"""
+    """oracle_id ごとに最新の日本語印刷名と印刷テキストを入れる。"""
     best = {}
     for card in ja_cards:
         name = ja_name(card)
@@ -113,10 +124,11 @@ def apply_ja_names(con, ja_cards):
             continue
         oid = card["oracle_id"]
         if oid not in best or card.get("released_at", "") > best[oid][0]:
-            best[oid] = (card.get("released_at", ""), name)
-    for oid, (_, name) in best.items():
-        con.execute("UPDATE cards SET name_ja = ? WHERE oracle_id = ?",
-                    (name, oid))
+            best[oid] = (card.get("released_at", ""), name, ja_text(card))
+    for oid, (_, name, text) in best.items():
+        con.execute(
+            "UPDATE cards SET name_ja = ?, oracle_text_ja = ? "
+            "WHERE oracle_id = ?", (name, text, oid))
     return len(best)
 
 
