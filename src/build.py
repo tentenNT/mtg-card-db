@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""カードDBを構築する。
+
+通常は Scryfall のセット単位検索で取得する。
+--from-dir を付けると、保存済みJSON（<set>.json と <set>.ja.json）から
+オフラインで構築する。テストと再現確認用。
+
+使い方:
+  python3 src/build.py --db cards.sqlite3 [--tagger oracle-tags.jsonl.gz]
+  python3 src/build.py --db cards.sqlite3 --from-dir fixtures/
+"""
+import argparse
+import datetime
+import gzip
+import json
+import sys
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import connect, init_schema, load_sets
+
+API = "https://api.scryfall.com/cards/search"
+HEADERS = {
+    "User-Agent": "mtg-card-db/0.1 (personal card database; contact via GitHub)",
+    "Accept": "application/json",
+}
+
+
+def fetch_search(query):
+    """Scryfall検索をページ送りで全件取得する。"""
+    url = API + "?" + urllib.parse.urlencode(
+        {"q": query, "unique": "prints", "order": "set"})
+    out = []
+    while url:
+        req = urllib.request.Request(url, headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=60) as res:
+            data = json.load(res)
+        out.extend(data.get("data", []))
+        url = data.get("next_page") if data.get("has_more") else None
+        if url:
+            time.sleep(0.1)  # Scryfall の推奨間隔 50-100ms
+    return out
+
+
+def ja_name(card):
+    """日本語印刷名。両面カードは表面を採る。無ければ None。"""
+    if card.get("printed_name"):
+        return card["printed_name"]
+    faces = card.get("card_faces") or []
+    if faces:
+        return faces[0].get("printed_name")
+    return None
+
+
+def upsert_card(con, card):
+    faces = card.get("card_faces") or [card]
+    front = faces[0]
+    oracle_text = "\n//\n".join(f.get("oracle_text", "") for f in faces)
+    con.execute(
+        """INSERT INTO cards (oracle_id, name_en, mana_cost, cmc, type_line,
+               oracle_text, colors, color_identity, power, toughness, keywords)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(oracle_id) DO UPDATE SET
+             name_en=excluded.name_en, mana_cost=excluded.mana_cost,
+             cmc=excluded.cmc, type_line=excluded.type_line,
+             oracle_text=excluded.oracle_text, colors=excluded.colors,
+             color_identity=excluded.color_identity, power=excluded.power,
+             toughness=excluded.toughness, keywords=excluded.keywords""",
+        (
+            card["oracle_id"], card["name"],
+            card.get("mana_cost") or front.get("mana_cost"),
+            card.get("cmc"), card.get("type_line"), oracle_text,
+            "".join(card.get("colors") or front.get("colors") or []),
+            "".join(card.get("color_identity") or []),
+            front.get("power"), front.get("toughness"),
+            json.dumps(card.get("keywords", []), ensure_ascii=False),
+        ),
+    )
+    image = (card.get("image_uris") or front.get("image_uris") or {}).get("normal")
+    con.execute(
+        """INSERT INTO printings (scryfall_id, oracle_id, set_code,
+               collector_number, rarity, released_at, image_uri)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(scryfall_id) DO UPDATE SET
+             rarity=excluded.rarity, image_uri=excluded.image_uri""",
+        (card["id"], card["oracle_id"], card["set"],
+         card.get("collector_number"), card.get("rarity"),
+         card.get("released_at"), image),
+    )
+
+
+def apply_ja_names(con, ja_cards):
+    """oracle_id ごとに最新の日本語印刷名を cards.name_ja へ入れる。"""
+    best = {}
+    for card in ja_cards:
+        name = ja_name(card)
+        if not name:
+            continue
+        oid = card["oracle_id"]
+        if oid not in best or card.get("released_at", "") > best[oid][0]:
+            best[oid] = (card.get("released_at", ""), name)
+    for oid, (_, name) in best.items():
+        con.execute("UPDATE cards SET name_ja = ? WHERE oracle_id = ?",
+                    (name, oid))
+    return len(best)
+
+
+def load_tagger(con, path):
+    """Tagger bulk（oracle-tags.jsonl.gz）から役割タグを取り込む。
+
+    祖先タグも含める。役割タグは Tagger のみ（テキスト推定はしない）。
+    """
+    tags = {}
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                t = json.loads(line)
+                tags[t["id"]] = t
+    rows = set()
+    for t in tags.values():
+        slugs = {t["slug"]}
+        stack = list(t.get("parent_ids", []))
+        seen = set()
+        while stack:
+            pid = stack.pop()
+            if pid in seen or pid not in tags:
+                continue
+            seen.add(pid)
+            slugs.add(tags[pid]["slug"])
+            stack.extend(tags[pid].get("parent_ids", []))
+        for tagging in t.get("taggings", []):
+            for slug in slugs:
+                rows.add((tagging["oracle_id"], slug))
+    con.executemany(
+        "INSERT OR IGNORE INTO tagger_tags (oracle_id, slug) VALUES (?, ?)",
+        sorted(rows))
+    return len(rows)
+
+
+def build(db_path, from_dir=None, tagger_path=None, sets=None):
+    con = connect(db_path)
+    init_schema(con)
+    sets = sets if sets is not None else load_sets()
+    for s in sets:
+        con.execute(
+            """INSERT INTO sets (code, name, released_at, standard_until)
+               VALUES (?, ?, ?, ?)
+               ON CONFLICT(code) DO UPDATE SET name=excluded.name,
+                 released_at=excluded.released_at,
+                 standard_until=excluded.standard_until""",
+            (s["code"], s["name"], s.get("released_at"),
+             s.get("standard_until")))
+    total_prints = 0
+    ja_all = []
+    for s in sets:
+        code = s["code"]
+        if from_dir:
+            en = json.loads((Path(from_dir) / f"{code}.json").read_text(encoding="utf-8"))
+            ja_path = Path(from_dir) / f"{code}.ja.json"
+            ja = json.loads(ja_path.read_text(encoding="utf-8")) if ja_path.exists() else []
+        else:
+            en = fetch_search(f"set:{code} lang:en")
+            time.sleep(0.1)
+            ja = fetch_search(f"set:{code} lang:ja")
+            time.sleep(0.1)
+        for card in en:
+            if card.get("oracle_id"):
+                upsert_card(con, card)
+                total_prints += 1
+        ja_all.extend(ja)
+        con.commit()
+        print(f"# {code}: prints={len(en)} ja_prints={len(ja)}",
+              file=sys.stderr)
+    apply_ja_names(con, ja_all)
+    con.commit()
+    tagger_rows = load_tagger(con, tagger_path) if tagger_path else 0
+    cards = con.execute("SELECT COUNT(*) FROM cards").fetchone()[0]
+    ja_cards = con.execute(
+        "SELECT COUNT(*) FROM cards WHERE name_ja IS NOT NULL").fetchone()[0]
+    meta = {
+        "built_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "source": "Scryfall / Scryfall Tagger",
+        "cards": str(cards),
+        "cards_with_ja": str(ja_cards),
+        "printings": str(total_prints),
+        "tagger_rows": str(tagger_rows),
+    }
+    con.executemany(
+        "INSERT INTO meta (key, value) VALUES (?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        sorted(meta.items()))
+    con.commit()
+    con.close()
+    return meta
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--db", default="cards.sqlite3")
+    ap.add_argument("--from-dir")
+    ap.add_argument("--tagger")
+    args = ap.parse_args()
+    meta = build(args.db, from_dir=args.from_dir, tagger_path=args.tagger)
+    print(json.dumps(meta, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
