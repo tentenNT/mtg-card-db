@@ -16,6 +16,7 @@ import gzip
 import json
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -37,8 +38,13 @@ def fetch_search(query):
     out = []
     while url:
         req = urllib.request.Request(url, headers=HEADERS)
-        with urllib.request.urlopen(req, timeout=60) as res:
-            data = json.load(res)
+        try:
+            with urllib.request.urlopen(req, timeout=60) as res:
+                data = json.load(res)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:  # 該当なし（日本語印刷が無いセットなど）
+                return out
+            raise
         out.extend(data.get("data", []))
         url = data.get("next_page") if data.get("has_more") else None
         if url:
