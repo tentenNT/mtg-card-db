@@ -26,7 +26,23 @@ CREATE TABLE IF NOT EXISTS cards (
     color_identity TEXT,
     power TEXT,
     toughness TEXT,
-    keywords TEXT
+    keywords TEXT,
+    arena INTEGER NOT NULL DEFAULT 0,
+    banned INTEGER NOT NULL DEFAULT 0,
+    produced_mana TEXT,
+    loyalty TEXT
+);
+CREATE TABLE IF NOT EXISTS faces (
+    oracle_id TEXT NOT NULL REFERENCES cards(oracle_id),
+    face_index INTEGER NOT NULL,
+    name_en TEXT,
+    mana_cost TEXT,
+    type_line TEXT,
+    oracle_text TEXT,
+    power TEXT,
+    toughness TEXT,
+    loyalty TEXT,
+    PRIMARY KEY (oracle_id, face_index)
 );
 CREATE INDEX IF NOT EXISTS idx_cards_name_en ON cards(name_en);
 CREATE TABLE IF NOT EXISTS printings (
@@ -72,6 +88,13 @@ def legal_on(con, oracle_id, date, fmt="paper"):
     fmt は "paper"（紙）か "arena"（MTG Arena）。終了日は
     最後に合法な日を保持する。
     """
+    card = con.execute(
+        "SELECT banned, arena FROM cards WHERE oracle_id = ?", (oracle_id,)
+    ).fetchone()
+    if card and card[0]:
+        return False
+    if fmt == "arena" and not (card and card[1]):
+        return False
     column = "standard_until_arena" if fmt == "arena" else "standard_until"
     row = con.execute(
         f"""SELECT 1 FROM printings p JOIN sets s ON s.code = p.set_code

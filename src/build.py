@@ -84,14 +84,19 @@ def upsert_card(con, card):
     oracle_text = "\n//\n".join(f.get("oracle_text", "") for f in faces)
     con.execute(
         """INSERT INTO cards (oracle_id, name_en, mana_cost, cmc, type_line,
-               oracle_text, colors, color_identity, power, toughness, keywords)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               oracle_text, colors, color_identity, power, toughness, keywords,
+               arena, banned, produced_mana, loyalty)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(oracle_id) DO UPDATE SET
              name_en=excluded.name_en, mana_cost=excluded.mana_cost,
              cmc=excluded.cmc, type_line=excluded.type_line,
              oracle_text=excluded.oracle_text, colors=excluded.colors,
              color_identity=excluded.color_identity, power=excluded.power,
-             toughness=excluded.toughness, keywords=excluded.keywords""",
+             toughness=excluded.toughness, keywords=excluded.keywords,
+             arena=MAX(cards.arena, excluded.arena),
+             banned=excluded.banned,
+             produced_mana=excluded.produced_mana,
+             loyalty=excluded.loyalty""",
         (
             card["oracle_id"], card["name"],
             card.get("mana_cost") or front.get("mana_cost"),
@@ -100,8 +105,27 @@ def upsert_card(con, card):
             "".join(card.get("color_identity") or []),
             front.get("power"), front.get("toughness"),
             json.dumps(card.get("keywords", []), ensure_ascii=False),
+            1 if "arena" in (card.get("games") or []) else 0,
+            1 if (card.get("legalities") or {}).get("standard") == "banned" else 0,
+            json.dumps(card["produced_mana"]) if card.get("produced_mana") else None,
+            card.get("loyalty") or front.get("loyalty"),
         ),
     )
+    if card.get("card_faces"):
+        for i, face in enumerate(card["card_faces"]):
+            con.execute(
+                """INSERT INTO faces (oracle_id, face_index, name_en, mana_cost,
+                       type_line, oracle_text, power, toughness, loyalty)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(oracle_id, face_index) DO UPDATE SET
+                     name_en=excluded.name_en, mana_cost=excluded.mana_cost,
+                     type_line=excluded.type_line,
+                     oracle_text=excluded.oracle_text, power=excluded.power,
+                     toughness=excluded.toughness, loyalty=excluded.loyalty""",
+                (card["oracle_id"], i, face.get("name"), face.get("mana_cost"),
+                 face.get("type_line"), face.get("oracle_text"),
+                 face.get("power"), face.get("toughness"), face.get("loyalty")),
+            )
     image = (card.get("image_uris") or front.get("image_uris") or {}).get("normal")
     con.execute(
         """INSERT INTO printings (scryfall_id, oracle_id, set_code,

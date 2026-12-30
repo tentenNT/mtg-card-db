@@ -278,5 +278,59 @@ class GroqCandidateTest(unittest.TestCase):
         self.assertEqual([r["name_en"] for r in rows], ["Llanowar Elves"])
 
 
+class ArenaBannedFacesTest(unittest.TestCase):
+    """Groqの初期候補から採用したテスト。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = str(Path(self.tmp.name) / "cards.sqlite3")
+        build_mod.build(self.db, from_dir=str(FIXTURES), sets=SETS)
+        self.con = connect(self.db)
+
+    def tearDown(self):
+        self.con.close()
+        self.tmp.cleanup()
+
+    def test_arena_flag(self):
+        rows = {r["name_en"]: r["arena"] for r in query_mod.search(self.con)}
+        self.assertEqual(rows["Llanowar Elves"], 1)
+        self.assertEqual(rows["Paper Only Walker"], 0)
+        arena = query_mod.search(self.con, arena=True)
+        self.assertNotIn("Paper Only Walker", [r["name_en"] for r in arena])
+
+    def test_banned_is_not_legal(self):
+        self.assertFalse(legal_on(self.con, "o9", "2026-01-01"))
+        self.assertFalse(legal_on(self.con, "o9", "2026-01-01", fmt="arena"))
+        rows = query_mod.search(self.con, legal="2026-01-01")
+        self.assertNotIn("Banned Card", [r["name_en"] for r in rows])
+
+    def test_faces_saved(self):
+        rows = self.con.execute(
+            "SELECT face_index, name_en, power FROM faces "
+            "WHERE oracle_id = 'o11' ORDER BY face_index").fetchall()
+        self.assertEqual([tuple(r) for r in rows],
+                         [(0, "Front Face", "2"), (1, "Back Face", "4")])
+
+    def test_produced_mana_and_loyalty(self):
+        row = self.con.execute(
+            "SELECT produced_mana, loyalty FROM cards "
+            "WHERE name_en = 'Llanowar Elves'").fetchone()
+        self.assertEqual(json.loads(row[0]), ["G"])
+        self.assertIsNone(row[1])
+        row = self.con.execute(
+            "SELECT loyalty FROM cards "
+            "WHERE name_en = 'Paper Only Walker'").fetchone()
+        self.assertEqual(row[0], "4")
+
+
+    def test_arena_legal_excludes_paper_only(self):
+        self.assertTrue(legal_on(self.con, "o10", "2026-01-01", fmt="paper"))
+        self.assertFalse(legal_on(self.con, "o10", "2026-01-01", fmt="arena"))
+        rows = query_mod.search(self.con, legal="2026-01-01", fmt="arena")
+        self.assertNotIn("Paper Only Walker", [r["name_en"] for r in rows])
+        rows = query_mod.search(self.con, legal="2026-01-01", fmt="paper")
+        self.assertIn("Paper Only Walker", [r["name_en"] for r in rows])
+
+
 if __name__ == "__main__":
     unittest.main()
