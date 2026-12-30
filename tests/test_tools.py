@@ -332,5 +332,18 @@ class ArenaBannedFacesTest(unittest.TestCase):
         self.assertIn("Paper Only Walker", [r["name_en"] for r in rows])
 
 
+    def test_ja_print_prefers_japanese_over_newer_english(self):
+        build_mod.apply_ja_names(self.con, [
+            {"oracle_id": "o2", "printed_name": "日本語の名前",
+             "printed_text": "日本語の本文", "released_at": "2024-01-01"},
+            {"oracle_id": "o2", "printed_name": "English Name",
+             "printed_text": "English text", "released_at": "2025-01-01"},
+        ])
+        row = self.con.execute(
+            "SELECT name_ja, oracle_text_ja FROM cards "
+            "WHERE oracle_id = 'o2'").fetchone()
+        self.assertEqual(tuple(row), ("日本語の名前", "日本語の本文"))
+
+
 if __name__ == "__main__":
     unittest.main()
