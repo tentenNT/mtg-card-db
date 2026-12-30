@@ -147,9 +147,10 @@ def ja_best(ja_cards):
     """oracle_id ごとに日本語名と日本語本文を独立に選ぶ。
 
     日本語印刷の中にも名前や本文が英語のままのものがあるため、
-    名前・本文それぞれについて、日本語の文字を含むものを優先し、
-    その中では最新の印刷を選ぶ。片方だけ日本語の印刷同士を
-    組み合わせても、もう片方を失わない。
+    名前・本文それぞれについて、日本語の文字を含むものだけを
+    候補とし、その中では最新の印刷を選ぶ。日本語候補が無い項目は
+    None（DBではNULL）とし、英語の値を代替として保存しない。
+    片方だけ日本語の印刷同士を組み合わせても、もう片方を失わない。
     """
     best_name = {}
     best_text = {}
@@ -157,17 +158,15 @@ def ja_best(ja_cards):
         oid = card["oracle_id"]
         released = card.get("released_at", "")
         name = ja_name(card)
-        if name:
-            score = (bool(JA_CHARS.search(name)), released)
-            if oid not in best_name or score > best_name[oid][0]:
-                best_name[oid] = (score, name)
+        if name and JA_CHARS.search(name):
+            if oid not in best_name or released > best_name[oid][0]:
+                best_name[oid] = (released, name)
         text = ja_text(card)
-        if text:
-            score = (bool(JA_CHARS.search(text)), released)
-            if oid not in best_text or score > best_text[oid][0]:
-                best_text[oid] = (score, text)
+        if text and JA_CHARS.search(text):
+            if oid not in best_text or released > best_text[oid][0]:
+                best_text[oid] = (released, text)
     best = {}
-    for oid in set(best_name) | set(best_text):
+    for oid in {c["oracle_id"] for c in ja_cards}:
         best[oid] = (
             best_name[oid][1] if oid in best_name else None,
             best_text[oid][1] if oid in best_text else None,

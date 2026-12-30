@@ -422,5 +422,25 @@ class ArenaBannedFacesTest(unittest.TestCase):
                          ("対象セット内の日本語名", "範囲外の日本語本文"))
 
 
+    def test_ja_fields_null_without_japanese_candidates(self):
+        cases = [
+            # (候補, 期待する name_ja, 期待する oracle_text_ja)
+            ([{"printed_name": "English Name",
+               "printed_text": "日本語の本文"}], None, "日本語の本文"),
+            ([{"printed_name": "日本語の名前",
+               "printed_text": "English text"}], "日本語の名前", None),
+            ([{"printed_name": "English Name",
+               "printed_text": "English text"}], None, None),
+        ]
+        for cards, want_name, want_text in cases:
+            for c in cards:
+                c.update({"oracle_id": "o3", "released_at": "2024-01-01"})
+            build_mod.apply_ja_names(self.con, cards)
+            row = self.con.execute(
+                "SELECT name_ja, oracle_text_ja FROM cards "
+                "WHERE oracle_id = 'o3'").fetchone()
+            self.assertEqual(tuple(row), (want_name, want_text))
+
+
 if __name__ == "__main__":
     unittest.main()
