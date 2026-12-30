@@ -345,5 +345,28 @@ class ArenaBannedFacesTest(unittest.TestCase):
         self.assertEqual(tuple(row), ("日本語の名前", "日本語の本文"))
 
 
+    def test_ja_print_mixed_cases(self):
+        # 日本語の項目数が多い印刷を選び、同数なら名前が日本語の印刷を優先
+        build_mod.apply_ja_names(self.con, [
+            {"oracle_id": "o2", "printed_name": "日本語の名前",
+             "printed_text": "English text", "released_at": "2025-01-01"},
+            {"oracle_id": "o2", "printed_name": "English Name",
+             "printed_text": "日本語の本文", "released_at": "2025-06-01"},
+        ])
+        row = self.con.execute(
+            "SELECT name_ja FROM cards WHERE oracle_id = 'o2'").fetchone()
+        self.assertEqual(row[0], "日本語の名前")
+        build_mod.apply_ja_names(self.con, [
+            {"oracle_id": "o2", "printed_name": "日本語の名前",
+             "printed_text": "English text", "released_at": "2025-01-01"},
+            {"oracle_id": "o2", "printed_name": "別の日本語名",
+             "printed_text": "日本語の本文", "released_at": "2024-01-01"},
+        ])
+        row = self.con.execute(
+            "SELECT name_ja, oracle_text_ja FROM cards "
+            "WHERE oracle_id = 'o2'").fetchone()
+        self.assertEqual(tuple(row), ("別の日本語名", "日本語の本文"))
+
+
 if __name__ == "__main__":
     unittest.main()

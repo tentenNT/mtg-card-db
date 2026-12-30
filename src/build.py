@@ -156,9 +156,9 @@ def apply_ja_names(con, ja_cards):
         if not name:
             continue
         text = ja_text(card)
-        score = (bool(JA_CHARS.search(name)),
-                 bool(text and JA_CHARS.search(text)),
-                 card.get("released_at", ""))
+        name_ja = bool(JA_CHARS.search(name))
+        text_ja = bool(text and JA_CHARS.search(text))
+        score = (name_ja + text_ja, name_ja, card.get("released_at", ""))
         oid = card["oracle_id"]
         if oid not in best or score > best[oid][0]:
             best[oid] = (score, name, text)
